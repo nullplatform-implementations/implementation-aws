@@ -81,13 +81,13 @@ module "alb_controller" {
 # Istio
 ###############################################################################
 module "istio" {
-  # v9.19.0 is the first release that carries the gateway access logs (#682).
-  # This used to pin a commit of the feature branch, which is gone now, so a
-  # fresh `tofu init` could no longer download the module.
-  source = "git::https://github.com/nullplatform/tofu-modules.git//infrastructure/commons/istio?ref=v9.19.0"
+  # gateway_access_log_enabled ships from v9.19.0.
+  source = "git::https://github.com/nullplatform/tofu-modules.git//infrastructure/commons/istio?ref=v9.22.0"
 
   # Declares the np-gateway-access-log provider (JSON access log to stdout) in
-  # istiod's meshConfig. Nothing logs until a Telemetry turns it on per gateway.
+  # istiod's meshConfig, for scopes without the nginx sidecar
+  # (TRAFFIC_PROXY=istio). Nothing logs until the Telemetry that module.base
+  # renders per gateway (logging_istio_access_logs_enabled) turns it on.
   gateway_access_log_enabled = true
 
   # Istio only supports in-place upgrades one minor at a time: 1.27.1 -> 1.28.10
@@ -332,7 +332,8 @@ resource "kubernetes_namespace" "gateways" {
 }
 
 module "base" {
-  source = "git::https://github.com/nullplatform/tofu-modules.git//nullplatform/base?ref=v9.17.1"
+  # logging_istio_access_logs_enabled ships from v9.19.0.
+  source = "git::https://github.com/nullplatform/tofu-modules.git//nullplatform/base?ref=v9.22.0"
 
   depends_on = [kubernetes_namespace.gateways]
 
@@ -348,46 +349,31 @@ module "base" {
 
   # Everything pinned: the chart to what is deployed, the images to the
   # versions VERSIONS.md documents (they were running :latest).
-  nullplatform_base_helm_version = "2.44.8"
+  # 2.45.0 and logs-controller v1.8.0 are the first to build the scope HTTP
+  # metrics from the Istio gateway access log (2.45.1 is tagged on GitHub but
+  # not in the Helm repo as of 2026-12-02).
+  nullplatform_base_helm_version = "2.45.0"
+  logging_controller_image_tag   = "v1.8.0"
 
-  # TEMPORARY (no-sidecar test): beta image built from k8s-tools#156, which
-  # parses the Istio gateway access log. Betas are deleted 30 days after they
-  # are pushed: go back to a released tag (and the default repository) once
-  # the PR ships.
-  logging_controller_image_repository = "public.ecr.aws/nullplatform/beta/k8s-logs-controller"
-  logging_controller_image_tag        = "test-feature-no-sidecar-access-logs-72e0327"
+  # Scopes without the nginx sidecar (TRAFFIC_PROXY=istio on the Containers
+  # workers): one Telemetry per gateway turns on the np-gateway-access-log
+  # provider (module.istio) and the logs-controller reads it
+  # (ISTIO_ACCESS_LOGS_ENABLED).
+  logging_istio_access_logs_enabled = true
 
   # The chart's CRD job is a no-op once the CRDs exist (helm-charts#183).
   install_gateway_v2_crd = false
 }
 
-# TEMPORARY (no-sidecar test): what helm-charts#218 renders with
-# logging.istioAccessLogs.enabled, until a base chart ships it. One Telemetry
-# per gateway turns the np-gateway-access-log provider on for that gateway
-# only. The same PR also sets ISTIO_ACCESS_LOGS_ENABLED and NODE_NAME on the
-# logs-controller DaemonSet; that part is patched by hand (kubectl set env).
-resource "kubernetes_manifest" "gateway_access_log" {
-  for_each = toset(["gateway-public", "gateway-private"])
+# The two Telemetry objects were created here during the no-sidecar test, with
+# the same names the base chart renders now. They stay in the cluster and the
+# chart adopts them: before the first apply that drops them, label and
+# annotate them for Helm (release nullplatform-base, ns nullplatform-tools).
+removed {
+  from = kubernetes_manifest.gateway_access_log
 
-  depends_on = [module.base, module.istio]
-
-  manifest = {
-    apiVersion = "telemetry.istio.io/v1"
-    kind       = "Telemetry"
-    metadata = {
-      name      = "np-gateway-access-log-${each.key}"
-      namespace = "gateways"
-    }
-    spec = {
-      targetRefs = [{
-        group = "gateway.networking.k8s.io"
-        kind  = "Gateway"
-        name  = each.key
-      }]
-      accessLogging = [{
-        providers = [{ name = "np-gateway-access-log" }]
-      }]
-    }
+  lifecycle {
+    destroy = false
   }
 }
 
@@ -474,6 +460,31 @@ module "agent" {
           }
         }
       },
+      # The Containers workers run this installation's own image, which bakes
+      # the exposer and path router overrides (images/containers); the agent
+      # only sets their environment.
+      {
+        target = { package = "np-containers" }
+        merge = {
+          spec = {
+            containers = [{
+              name = "worker"
+              env  = [{ name = "TRAFFIC_PROXY", value = local.containers_traffic_proxy }]
+            }]
+          }
+        }
+      },
+      {
+        target = { package = "containers" }
+        merge = {
+          spec = {
+            containers = [{
+              name = "worker"
+              env  = [{ name = "TRAFFIC_PROXY", value = local.containers_traffic_proxy }]
+            }]
+          }
+        }
+      }
       ], [
       # The containers image bakes the k8s flavor; on-premise is the overlay
       # directory its worker runs, chosen with NP_OVERRIDES_PATH (read by
