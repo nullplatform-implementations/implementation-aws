@@ -77,4 +77,4 @@
 
 # Worker images built from images/*/Dockerfile by publish-images.yml.
 worker_images_registry = "123456789012.dkr.ecr.us-east-1.amazonaws.com"
-worker_images_tag      = "v1.0.0"
+worker_images_tag      = "v1.0.1"
