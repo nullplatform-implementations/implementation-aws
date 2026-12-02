@@ -11,7 +11,7 @@
 # action below moves to it in the same apply. The name is the identity: a new
 # name replaces the specification, and a used name cannot be created again.
 module "prod_deployment_checklist" {
-  source = "git::https://github.com/nullplatform/tofu-modules.git//nullplatform/approvals/checklist?ref=0c09f1f155602858947891570ca30b6268570950"
+  source = "git::https://github.com/nullplatform/tofu-modules.git//nullplatform/approvals/checklist?ref=v9.26.0"
 
   nrn         = var.nrn
   name        = "AWS Services PROD deployment checklist"
@@ -20,7 +20,7 @@ module "prod_deployment_checklist" {
 }
 
 module "prod_deployment_approval" {
-  source = "git::https://github.com/nullplatform/tofu-modules.git//nullplatform/approvals/action?ref=0c09f1f155602858947891570ca30b6268570950"
+  source = "git::https://github.com/nullplatform/tofu-modules.git//nullplatform/approvals/action?ref=v9.26.0"
 
   nrn        = var.nrn
   action     = "deployment:create"

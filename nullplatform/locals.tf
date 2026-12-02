@@ -30,7 +30,7 @@ locals {
     repository_ref_type        = "tags"
     create_scope_configuration = false
 
-    package_version = "1.0.0"
+    package_version = "1.0.1"
     package_artifacts = [{
       name   = "worker-image"
       type   = "oci_image"
@@ -57,7 +57,7 @@ locals {
     repository_ref_type        = "tags"
     create_scope_configuration = true
 
-    package_version = "1.0.0"
+    package_version = "1.0.1"
     package_artifacts = [{
       name   = "worker-image"
       type   = "oci_image"
