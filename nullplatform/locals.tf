@@ -21,11 +21,11 @@ locals {
     service_path               = "k8s"
     repository_org             = "nullplatform"
     repository_name            = "scopes"
-    version                    = "v1.20.0"
+    version                    = "v1.22.0"
     repository_ref_type        = "tags"
     create_scope_configuration = false
 
-    package_version = "0.0.6"
+    package_version = "0.0.15"
     package_artifacts = [{
       name   = "worker-image"
       type   = "oci_image"
@@ -33,7 +33,7 @@ locals {
       meta = {
         registry   = "public.ecr.aws"
         repository = "nullplatform/scopes/containers"
-        tag        = "v1.20.0"
+        tag        = "v1.22.0"
       }
     }]
   }
@@ -44,11 +44,11 @@ locals {
     service_path               = "scheduled_task"
     repository_org             = "nullplatform"
     repository_name            = "scopes"
-    version                    = "v1.20.0"
+    version                    = "v1.22.0"
     repository_ref_type        = "tags"
     create_scope_configuration = false
 
-    package_version = "0.0.6"
+    package_version = "0.0.7"
     package_artifacts = [{
       name   = "worker-image"
       type   = "oci_image"
@@ -56,7 +56,7 @@ locals {
       meta = {
         registry   = "public.ecr.aws"
         repository = "nullplatform/scopes/scheduled-task"
-        tag        = "v1.20.0"
+        tag        = "v1.22.0"
       }
     }]
   }
