@@ -156,3 +156,8 @@ output "documentdb_database_assume_role_arn" {
   description = "ARN of the documentdb-database service assume-role; consumed by nullplatform-bindings to publish the AWS IAM provider (selector \"documentdb-database\")"
   value       = module.service_requirements_documentdb_database.permissions_role_arn
 }
+
+output "worker_images_registry" {
+  description = "Registry host of this installation's worker images (private ECR); the nullplatform layer pins packages to images under it"
+  value       = "${data.aws_caller_identity.current.account_id}.dkr.ecr.${var.aws_region}.amazonaws.com"
+}

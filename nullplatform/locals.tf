@@ -15,6 +15,11 @@ locals {
   #     to version, actions or artifacts, and change tags in this catalog
   #     (a version override from tfvars does not move the artifact tag)
 
+  # The worker image is this installation's own (images/containers/Dockerfile):
+  # nullplatform's scopes/containers at `version` plus the exposer and path
+  # router overrides, built and registered by publish-images.yml on a release
+  # tag of this repository. `worker_images_tag` is that release tag; bump it
+  # and package_version together.
   containers_definition = {
     service_spec_name          = "Containers"
     service_spec_description   = "Docker containers on pods"
@@ -25,15 +30,42 @@ locals {
     repository_ref_type        = "tags"
     create_scope_configuration = false
 
-    package_version = "0.0.15"
+    package_version = "1.0.0"
     package_artifacts = [{
       name   = "worker-image"
       type   = "oci_image"
       lookup = true
       meta = {
-        registry   = "public.ecr.aws"
-        repository = "nullplatform/scopes/containers"
-        tag        = "v1.22.0"
+        registry   = var.worker_images_registry
+        repository = "scopes/containers"
+        tag        = var.worker_images_tag
+      }
+    }]
+  }
+
+  # Lambda as a registered copy with this installation's worker image
+  # (images/lambda/Dockerfile: scopes/lambda plus scopes-networking, so a
+  # function gets its ALB rule and Route53 record). It replaces the global
+  # np-aws-lambda, whose image ships no networking.
+  aws_lambda_definition = {
+    service_spec_name          = "AWS Lambda"
+    service_spec_description   = "Serverless functions on AWS Lambda"
+    service_path               = "lambda"
+    repository_org             = "nullplatform"
+    repository_name            = "scopes-lambda"
+    version                    = "v0.14.0"
+    repository_ref_type        = "tags"
+    create_scope_configuration = true
+
+    package_version = "1.0.0"
+    package_artifacts = [{
+      name   = "worker-image"
+      type   = "oci_image"
+      lookup = true
+      meta = {
+        registry   = var.worker_images_registry
+        repository = "scopes/lambda"
+        tag        = var.worker_images_tag
       }
     }]
   }
@@ -138,6 +170,7 @@ locals {
 
   published_scopes = {
     containers         = local.containers_definition
+    aws_lambda         = local.aws_lambda_definition
     scheduled_tasks    = local.scheduled_tasks_definition
     static_files       = local.static_files_definition
     mobile_store       = local.mobile_store_definition
@@ -167,21 +200,6 @@ locals {
   # of the installed version (v<version>: packages are versioned by their
   # release tag).
   installed_scopes = {
-    # nullplatform's Lambda scope. The np- prefix keeps it apart from copies
-    # an organization registered under aws-lambda / lambda.
-    aws_lambda_global = {
-      package = {
-        slug    = "np-aws-lambda"
-        version = "0.13.3"
-      }
-      repository_org             = "nullplatform"
-      repository_name            = "scopes-lambda"
-      repository_ref_type        = "tags"
-      service_spec_name          = "AWS Lambda"
-      service_spec_description   = "Serverless functions on AWS Lambda"
-      service_path               = "lambda"
-      create_scope_configuration = true
-    }
     # nullplatform's static-files scope (S3 + CloudFront). The name carries
     # "(nullplatform)" because the account also runs its own copy ("Static Scope").
     static_files_global = {

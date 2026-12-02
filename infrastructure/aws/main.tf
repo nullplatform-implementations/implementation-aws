@@ -188,6 +188,27 @@ module "ci_build_workflow_role" {
   }
 }
 
+# Private repositories of this installation's worker images (images/*/Dockerfile,
+# pushed by .github/workflows/publish-images.yml through ci_build_workflow_role).
+# Immutable tags: a release tag is built once; the nullplatform layer pins it.
+resource "aws_ecr_repository" "worker_images" {
+  for_each = toset(["scopes/containers", "scopes/lambda"])
+
+  name                 = each.value
+  image_tag_mutability = "IMMUTABLE"
+  force_delete         = false
+
+  image_scanning_configuration {
+    scan_on_push = true
+  }
+}
+
+# scopes/containers predates this block (created by hand on 2026-11-21).
+import {
+  to = aws_ecr_repository.worker_images["scopes/containers"]
+  id = "scopes/containers"
+}
+
 module "ecr_iam" {
   source = "git::https://github.com/nullplatform/tofu-modules.git//infrastructure/aws/iam/ecr?ref=v9.17.1"
 
@@ -402,31 +423,7 @@ module "agent" {
     allowedRegistries = ["${data.aws_caller_identity.current.account_id}.dkr.ecr.${var.aws_region}.amazonaws.com/scopes/*"]
 
 
-    # The lambda image ships scopes-lambda alone, so an init container fetches
-    # the ALB/Route53 steps from scopes-networking into a shared volume and
-    # NP_OVERRIDES_PATH points the worker at them. One patch per Lambda
-    # package: the global package installed from nullplatform's publication.
     patches = concat([
-      for lambda_package in ["np-aws-lambda"] : {
-        target = { package = lambda_package }
-        merge = {
-          spec = {
-            volumes = [{ name = "overrides", emptyDir = {} }]
-            initContainers = [{
-              name         = "fetch-overrides"
-              image        = "public.ecr.aws/docker/library/alpine:3.20"
-              command      = ["sh", "-c", "wget -qO- https://github.com/nullplatform/scopes-networking/archive/refs/tags/${var.scopes_networking_version}.tar.gz | tar -xzC /overrides --strip-components=1"]
-              volumeMounts = [{ name = "overrides", mountPath = "/overrides" }]
-            }]
-            containers = [{
-              name         = "worker"
-              volumeMounts = [{ name = "overrides", mountPath = "/app/overrides", readOnly = true }]
-              env          = [{ name = "NP_OVERRIDES_PATH", value = "/app/overrides/lambda" }]
-            }]
-          }
-        }
-      }
-      ], [
       # The Endpoint Exposer worker renders Istio routes with kubectl: it needs
       # the ingress stack named and the authorization scheme of this
       # installation (none: no Cognito nor Verified Permissions here).
@@ -463,57 +460,27 @@ module "agent" {
           }
         }
       },
-      # After every deploy of a Containers scope created from the global
-      # package, the path router's container-scope-override re-points the
-      # HTTPRoutes of the services that target it. Same shape as the exposer
-      # override below, on the np-containers worker.
+      # The Containers workers run this installation's own image, which bakes
+      # the exposer and path router overrides (images/containers); the agent
+      # only sets their environment.
       {
         target = { package = "np-containers" }
         merge = {
           spec = {
-            volumes = [{ name = "path-router-override", emptyDir = {} }]
-            initContainers = [{
-              name         = "fetch-path-router-override"
-              image        = "public.ecr.aws/docker/library/alpine:3.20"
-              command      = ["sh", "-c", "wget -qO- https://github.com/nullplatform/services-path-router/archive/refs/tags/${var.path_router_version}.tar.gz | tar -xzC /overrides --strip-components=1"]
-              volumeMounts = [{ name = "path-router-override", mountPath = "/overrides" }]
-            }]
             containers = [{
-              name         = "worker"
-              volumeMounts = [{ name = "path-router-override", mountPath = "/app/overrides/path-router", readOnly = true }]
-              env = [
-                { name = "NP_OVERRIDES_PATH", value = "/app/overrides/path-router/container-scope-override" },
-                { name = "TRAFFIC_PROXY", value = local.containers_traffic_proxy },
-              ]
+              name = "worker"
+              env  = [{ name = "TRAFFIC_PROXY", value = local.containers_traffic_proxy }]
             }]
           }
         }
       },
-      # After every deploy of a Containers scope, the exposer's
-      # container-scope-override re-points the HTTPRoutes of the links that
-      # target it at the new Kubernetes Services. The worker runs the scopes
-      # image, which does not ship that override, so an init container fetches
-      # it from the exposer release and NP_OVERRIDES_PATH (read by worker-bridge
-      # and passed to the entrypoint as --overrides-path) points the scope at it.
-      # Strategic merge: the env joins the module's k8s variables by name.
       {
         target = { package = "containers" }
         merge = {
           spec = {
-            volumes = [{ name = "exposer-override", emptyDir = {} }]
-            initContainers = [{
-              name         = "fetch-exposer-override"
-              image        = "public.ecr.aws/docker/library/alpine:3.20"
-              command      = ["sh", "-c", "wget -qO- https://github.com/nullplatform/services-endpoint-exposer/archive/refs/tags/${var.endpoint_exposer_version}.tar.gz | tar -xzC /overrides --strip-components=1"]
-              volumeMounts = [{ name = "exposer-override", mountPath = "/overrides" }]
-            }]
             containers = [{
-              name         = "worker"
-              volumeMounts = [{ name = "exposer-override", mountPath = "/app/overrides/exposer", readOnly = true }]
-              env = [
-                { name = "NP_OVERRIDES_PATH", value = "/app/overrides/exposer/container-scope-override" },
-                { name = "TRAFFIC_PROXY", value = local.containers_traffic_proxy },
-              ]
+              name = "worker"
+              env  = [{ name = "TRAFFIC_PROXY", value = local.containers_traffic_proxy }]
             }]
           }
         }
@@ -579,7 +546,7 @@ module "agent" {
     "postgres-db-k8s-agustin-test",
     # Global packages installed from nullplatform's publication (the installed_*
     # entries of the nullplatform/ catalog): the slug is the published one.
-    "np-aws-lambda",
+    "aws-lambda",
     "np-aws-s3-bucket",
     "np-aws-sns",
     "np-aws-sqs",

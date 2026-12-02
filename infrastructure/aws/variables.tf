@@ -99,23 +99,8 @@ variable "path_router_base_domains" {
   type        = string
 }
 
-variable "path_router_version" {
-  description = "Release tag of nullplatform/services-path-router whose container-scope-override the np-containers worker runs after each deploy; the same release as the installed np-path-router package."
-  type        = string
-  default     = "v0.5.1"
-}
 
-variable "endpoint_exposer_version" {
-  description = "Release tag of nullplatform/services-endpoint-exposer whose container-scope-override the Containers worker runs after each deploy; the same release as the installed np-http-route-access-control package."
-  type        = string
-  default     = "v2.2.0"
-}
 
-variable "scopes_networking_version" {
-  description = "Tag of nullplatform/scopes-networking fetched into the lambda worker as its overrides overlay (ALB target group / listener rule, Route53)."
-  type        = string
-  default     = "v0.1.0"
-}
 
 variable "traffic_manager_tag" {
   description = "k8s-traffic-manager image tag, published to the agent as TRAFFIC_CONTAINER_IMAGE. Tags carry a v prefix from 1.9.0 on (v1.9.0); the registry also holds an older v2.0.2 from an abandoned line, so compare build dates, not numbers (see tofu-modules VERSIONS.md)."

@@ -1,0 +1,94 @@
+name: publish-images
+
+# Publishes the worker images of this installation (images/*/Dockerfile):
+# nullplatform's published scope images with the scope overrides of the
+# services this installation runs baked in.
+#
+#   scopes/containers  <- scopes/containers + endpoint-exposer + path-router overrides
+#   scopes/lambda      <- scopes/lambda     + scopes-networking (ALB + Route53)
+#
+# Each image is pushed to the account's private ECR and registered as a
+# nullplatform oci_image artifact carrying the digest and the release tag, so
+# the nullplatform layer pins it by tag (package_artifacts lookup). This
+# workflow publishes no package: bump package_version there and apply.
+#
+# Runs on a release tag (vX.Y.Z). Dispatch it by hand with existing_tag to
+# publish a tag again with the current workflow.
+#
+# One explicit job per image: a matrix would collapse the digest outputs.
+#
+# Needs, in the repository settings:
+#   secrets AWS_ROLE_ARN_ECR_PUSH (output ci_build_workflow_role_arn of
+#   infrastructure/aws) and NP_API_KEY (a key of this organization allowed to
+#   create artifacts); variable NP_ARTIFACT_NRN (the nrn the nullplatform
+#   layer uses, organization=...:account=...). See docs/worker-images.md.
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      existing_tag:
+        description: 'Release tag to publish again (vX.Y.Z)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  containers:
+    uses: ./.github/workflows/build-image.yml
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      image_name: scopes/containers
+      context: images/containers
+      tag: ${{ inputs.existing_tag || github.ref_name }}
+    secrets:
+      aws_role_arn: ${{ secrets.AWS_ROLE_ARN_ECR_PUSH }}
+
+  register-containers:
+    needs: containers
+    uses: nullplatform/actions-nullplatform/.github/workflows/register-oci-artifact.yml@v1
+    with:
+      nrn: ${{ vars.NP_ARTIFACT_NRN }}
+      visible_to: ${{ vars.NP_ARTIFACT_NRN }}
+      ecr_registry: ${{ needs.containers.outputs.registry }}
+      image_name: scopes/containers
+      image_tag: ${{ inputs.existing_tag || github.ref_name }}
+      image_digest: ${{ needs.containers.outputs.digest }}
+      source_ref: ${{ inputs.existing_tag || github.ref_name }}
+      version: ${{ inputs.existing_tag || github.ref_name }}
+    secrets:
+      np_api_key: ${{ secrets.NP_API_KEY }}
+
+  lambda:
+    uses: ./.github/workflows/build-image.yml
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      image_name: scopes/lambda
+      context: images/lambda
+      tag: ${{ inputs.existing_tag || github.ref_name }}
+    secrets:
+      aws_role_arn: ${{ secrets.AWS_ROLE_ARN_ECR_PUSH }}
+
+  register-lambda:
+    needs: lambda
+    uses: nullplatform/actions-nullplatform/.github/workflows/register-oci-artifact.yml@v1
+    with:
+      nrn: ${{ vars.NP_ARTIFACT_NRN }}
+      visible_to: ${{ vars.NP_ARTIFACT_NRN }}
+      ecr_registry: ${{ needs.lambda.outputs.registry }}
+      image_name: scopes/lambda
+      image_tag: ${{ inputs.existing_tag || github.ref_name }}
+      image_digest: ${{ needs.lambda.outputs.digest }}
+      source_ref: ${{ inputs.existing_tag || github.ref_name }}
+      version: ${{ inputs.existing_tag || github.ref_name }}
+    secrets:
+      np_api_key: ${{ secrets.NP_API_KEY }}

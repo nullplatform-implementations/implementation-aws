@@ -1,0 +1,107 @@
+name: build-image
+
+# Builds one worker image from a release tag and pushes it to this account's
+# private ECR, through the OIDC role infrastructure/aws creates for GitHub
+# (ci_build_workflow_role). Called by publish-images.yml, once per image.
+
+on:
+  workflow_call:
+    inputs:
+      image_name:
+        description: 'Repository under the account registry (e.g. scopes/containers)'
+        required: true
+        type: string
+      context:
+        description: 'Build context (the image directory under images/)'
+        required: true
+        type: string
+      tag:
+        description: 'Release tag to build (vX.Y.Z)'
+        required: true
+        type: string
+      aws_region:
+        required: false
+        type: string
+        default: us-east-1
+    secrets:
+      aws_role_arn:
+        description: 'Role GitHub assumes to push (output ci_build_workflow_role_arn)'
+        required: true
+    outputs:
+      digest:
+        description: 'Digest of the pushed image (sha256:...)'
+        value: ${{ jobs.build.outputs.digest }}
+      registry:
+        description: 'Registry host the image was pushed to'
+        value: ${{ jobs.build.outputs.registry }}
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  build:
+    name: Build and push
+    runs-on: ubuntu-24.04
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+      registry: ${{ steps.login.outputs.registry }}
+    steps:
+      - name: Check tag
+        id: version
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::tag must be a release tag (vX.Y.Z), got '$TAG'"
+            exit 1
+          fi
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+      # The image is built from the released tag, not from the triggering
+      # commit (they differ when an existing tag is published again by hand).
+      - name: Checkout release tag
+        uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.aws_role_arn }}
+          aws-region: ${{ inputs.aws_region }}
+
+      - name: Log in to ECR
+        id: login
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      # Both architectures without emulation: the Dockerfiles only add layers
+      # on top of a base published for both.
+      - name: Build and push
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ inputs.context }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.login.outputs.registry }}/${{ inputs.image_name }}:${{ inputs.tag }}
+          build-args: |
+            VERSION=${{ steps.version.outputs.version }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ steps.version.outputs.version }}
+
+      - name: Summary
+        env:
+          IMAGE: ${{ steps.login.outputs.registry }}/${{ inputs.image_name }}:${{ inputs.tag }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          if ! printf '%s' "$DIGEST" | grep -Eq '^sha256:[0-9a-f]{64}$'; then
+            echo "::error::the build reported no image digest"
+            exit 1
+          fi
+          printf '## Image published\n\n`%s@%s`\n' "$IMAGE" "$DIGEST" >> "$GITHUB_STEP_SUMMARY"
