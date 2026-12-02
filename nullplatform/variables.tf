@@ -97,3 +97,12 @@ variable "tags_selectors" {
 # Packages
 ################################################################################
 
+variable "worker_images_registry" {
+  description = "Registry host of this installation's worker images (output worker_images_registry of infrastructure/aws): the private ECR publish-images.yml pushes to."
+  type        = string
+}
+
+variable "worker_images_tag" {
+  description = "Release tag of this repository whose worker images the packages pin (vX.Y.Z, as pushed by publish-images.yml). Bump it with the package versions of the scopes that use it."
+  type        = string
+}

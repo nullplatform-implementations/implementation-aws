@@ -19,12 +19,12 @@ locals {
   scope_specification_slug_mobile_store       = local.scope_specs["mobile_store"].slug
   scope_specification_id_voltmx_foundry_app   = local.scope_specs["voltmx_foundry_app"].id
   scope_specification_slug_voltmx_foundry_app = local.scope_specs["voltmx_foundry_app"].slug
-  # The global Lambda package: the specification is nullplatform's, read through
-  # the installation; id and slug reach here through the same output map. Null
-  # while the catalog entry is disabled, so its channel drops out instead of
-  # failing the plan.
-  scope_specification_id_lambda_global         = try(local.scope_specs["aws_lambda_global"].id, null)
-  scope_specification_slug_lambda_global       = try(local.scope_specs["aws_lambda_global"].slug, null)
+  scope_specification_id_aws_lambda           = local.scope_specs["aws_lambda"].id
+  scope_specification_slug_aws_lambda         = local.scope_specs["aws_lambda"].slug
+  # The global static-files package: the specification is nullplatform's, read
+  # through the installation; id and slug reach here through the same output
+  # map. Null while the catalog entry is disabled, so its channel drops out
+  # instead of failing the plan.
   scope_specification_id_static_files_global   = try(local.scope_specs["static_files_global"].id, null)
   scope_specification_slug_static_files_global = try(local.scope_specs["static_files_global"].slug, null)
   # Slug of the scope-configuration schema the installation created; the
@@ -134,20 +134,19 @@ locals {
       worker_orchestrator = true
       package_slug        = local.scope_specification_slug_static_scope
     }
-    aws_lambda_global = {
-      description                            = "AWS Lambda (global package) agent channel"
-      scope_specification_id                 = local.scope_specification_id_lambda_global
-      scope_specification_slug               = local.scope_specification_slug_lambda_global
+    aws_lambda = {
+      description                            = "AWS Lambda scope agent channel"
+      scope_specification_id                 = local.scope_specification_id_aws_lambda
+      scope_specification_slug               = local.scope_specification_slug_aws_lambda
       service_path                           = "lambda"
       repo_path                              = "/home/agent/.np/nullplatform/scopes-lambda"
       repository_notification_channel        = "https://raw.githubusercontent.com/nullplatform/scopes-lambda/refs/tags"
-      repository_notification_channel_branch = "v0.13.3"
-      # Runs from the worker image the global package pins. The package slug is
-      # the one nullplatform publishes under, not the specification slug of a
-      # copy, and it must be listed in worker_orchestrated_packages
-      # (infrastructure/aws).
+      repository_notification_channel_branch = "v0.14.0"
+      # Runs from this installation's lambda worker image (images/lambda), the
+      # package the copy publishes; its slug is the specification's and it is
+      # listed in worker_orchestrated_packages (infrastructure/aws).
       worker_orchestrator = true
-      package_slug        = "np-aws-lambda"
+      package_slug        = local.scope_specification_slug_aws_lambda
     }
     static_files_global = {
       description                            = "Static files (global package) agent channel"
